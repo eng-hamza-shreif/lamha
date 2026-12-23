@@ -1125,7 +1125,12 @@ window.LAMHA_CONFIG = {
     try {
       S.stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: S.facing, width: { ideal: 1440 }, height: { ideal: 1920 } }
+        video: {
+          facingMode: S.facing,
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          resizeMode: 'none'
+        }
       });
     } catch (e) {
       toast('مش قادر أفتح الكاميرا. جرّب الفلاتر على صورة.');
@@ -1175,13 +1180,15 @@ window.LAMHA_CONFIG = {
     const vw = src.videoWidth || src.naturalWidth || 1;
     const vh = src.videoHeight || src.naturalHeight || 1;
 
-    // اتجاه الصورة: لو الكاميرا بتبعت صورة أفقية والشاشة واقفة، نلفّها ٩٠°
+    // الدوران: اللي اتعلمناه من الوش، وإلا الاحتياطي بنسبة الصورة، وإلا اليدوي
     let rot = 0;
-    if (!S.demo) {
-      const screenPortrait = window.innerHeight > window.innerWidth;
-      if (vw > vh && screenPortrait) rot = 90;
-    }
     if (S.rotManual != null) rot = S.rotManual;
+    else if (!S.demo) {
+      const saved = LS.get('rot.' + S.facing, null);
+      if (saved != null) { rot = saved; S.rotAuto = saved; }
+      else if (S.rotAuto != null) rot = S.rotAuto;
+      else if (vw > vh && window.innerHeight > window.innerWidth) rot = 90;
+    }
     S.gl.rot = rot;
 
     const ew = (rot === 90 || rot === 270) ? vh : vw;
@@ -1299,18 +1306,47 @@ window.LAMHA_CONFIG = {
     } catch (e) { F.ready = false; }
   }
 
-  function mapPt(lm) {
+  function mapPtRot(lm, r) {
     const c = S.gl.crop || [1, 1];
-    const r = S.gl.rot || 0;
     let x = lm.x, y = lm.y;            // إحداثيات الصورة الأصلية
     if (r === 90) { const nx = 1 - y, ny = x; x = nx; y = ny; }
     else if (r === 180) { x = 1 - x; y = 1 - y; }
     else if (r === 270) { const nx = y, ny = 1 - x; x = nx; y = ny; }
-    // من غير القص
     x = (x - 0.5) / c[0] + 0.5;
     y = (y - 0.5) / c[1] + 0.5;
     if (S.gl.mirror > 0.5) x = 1 - x;
     return { x: x, y: y };
+  }
+  function mapPt(lm) { return mapPtRot(lm, S.gl.rot || 0); }
+
+  // بنعرف اتجاه الكاميرا من الوش نفسه: العينين لازم يكونوا أفقيين والذقن تحتهم.
+  // بنجرّب الأربع زوايا ونختار اللي الوش فيها معدول، فمش بنعتمد على نسبة الصورة.
+  function scoreRot(lm, r) {
+    const e1 = mapPtRot(lm[33], r), e2 = mapPtRot(lm[263], r);
+    const chin = mapPtRot(lm[152], r), top = mapPtRot(lm[10], r);
+    const eyeMidY = (e1.y + e2.y) / 2;
+    const eyeDy = Math.abs(e1.y - e2.y);
+    const eyeW = Math.abs(e1.x - e2.x);
+    const chinBelow = chin.y - eyeMidY;
+    const headAbove = eyeMidY - top.y;
+    if (eyeW < 0.01) return -1e9;
+    return chinBelow * 2.2 + headAbove * 1.1 - eyeDy * 6.0;
+  }
+
+  function learnRotation(lm) {
+    if (S.rotManual != null) return;
+    let best = 0, bestScore = -1e9;
+    [0, 90, 180, 270].forEach((r) => {
+      const sc = scoreRot(lm, r);
+      if (sc > bestScore) { bestScore = sc; best = r; }
+    });
+    if (best === S.rotGuess) { S.rotVotes = (S.rotVotes || 0) + 1; }
+    else { S.rotGuess = best; S.rotVotes = 1; }
+    if (S.rotVotes >= 4 && S.rotAuto !== best) {
+      S.rotAuto = best;
+      LS.set('rot.' + S.facing, best);
+      fit();
+    }
   }
 
   function updateFace(video, t) {
@@ -1323,6 +1359,7 @@ window.LAMHA_CONFIG = {
     if (!lm) { F.lm = null; return; }
     const L = (i) => mapPt(lm[i]);
     const e1 = L(33), e2 = L(263), nose = L(1), top = L(10), chin = L(152), ch1 = L(234), ch2 = L(454);
+    learnRotation(lm);
     F.lm = {
       ex: (e1.x + e2.x) / 2, ey: (e1.y + e2.y) / 2,
       nx: nose.x, ny: nose.y,
@@ -1498,6 +1535,7 @@ window.LAMHA_CONFIG = {
   });
   $('#btnFlip').addEventListener('click', async () => {
     S.facing = S.facing === 'user' ? 'environment' : 'user';
+    S.rotAuto = null; S.rotGuess = null; S.rotVotes = 0;
     if (S.demo) { fit(); return; }
     await startCam(S.facing);
   });
