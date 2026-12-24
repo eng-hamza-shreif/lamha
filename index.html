@@ -1158,6 +1158,9 @@ window.LAMHA_CONFIG = {
     S.demo = null;
     await new Promise((r) => setTimeout(r, 120));
     initFace();
+    if (!S.audio) {
+      navigator.mediaDevices.getUserMedia({ audio: true }).then((a) => { S.audio = a; }).catch(() => { S.audio = null; });
+    }
     fit();
     go('#s-cam');
     S.running = true;
@@ -1238,7 +1241,7 @@ window.LAMHA_CONFIG = {
       if (S.rec && S.recCanvas) recFrame();
       if (t - lastThumb > 650) { lastThumb = t; paintThumbs(src, t / 1000); }
       if (!S.demo) {
-        if (S.masks.length || !F.rotSettled) updateFace(src, t);
+        updateFace(src, t);
         if (F.lm && S.masks.length) { placeMasks(); drawMasks(); }
       }
     }
@@ -1452,6 +1455,7 @@ window.LAMHA_CONFIG = {
     if (ok) { F.invVotes = 0; return; }
     if (!inv) { F.invVotes = 0; return; }
     F.invVotes = (F.invVotes || 0) + 1;
+    F.jd = { ok: ok, inv: inv, v: F.invVotes, eyeY: eyeY, noseY: nose.y, chinY: chin.y, topY: top.y, manual: S.rotManual };
     if (F.invVotes < 3) return;
     F.invVotes = 0;
     const next = ((S.gl.rot || 0) + 180) % 360;
@@ -1579,28 +1583,25 @@ window.LAMHA_CONFIG = {
   }
 
   let recCanvas = null;
+  function rlog(m) { S.recLog = S.recLog || []; S.recLog.push(m); if (S.recLog.length > 12) S.recLog.shift(); }
   async function startRec() {
     if (S.rec) return;
-    if (!S.audio) {
-      // ميكروفون: لو ماوصلش في ثانية، نسجّل من غير صوت بدل ما نتعلّق
-      try {
-        S.audio = await Promise.race([
-          navigator.mediaDevices.getUserMedia({ audio: true }),
-          new Promise((r) => setTimeout(() => r(null), 1200))
-        ]);
-      } catch (e) { S.audio = null; }
-    }
+    rlog('start');
+    // الميكروفون بيتجهز من أول ما الكاميرا تفتح — التسجيل نفسه مايستناش حاجة
+
     recCanvas = document.createElement('canvas');
     recCanvas.width = S.gl.canvas.width; recCanvas.height = S.gl.canvas.height;
     S.recCanvas = recCanvas;
     S.recCtx = recCanvas.getContext('2d');
-    const stream = recCanvas.captureStream(30);
+    let stream;
+    try { stream = recCanvas.captureStream(30); rlog('stream ok'); }
+    catch (e) { rlog('stream fail ' + e.message); toast('التسجيل مش مدعوم'); return; }
     if (S.audio) S.audio.getAudioTracks().forEach((t) => stream.addTrack(t));
     const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
     const mime = types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
     let rec;
-    try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4500000 } : undefined); }
-    catch (e) {
+    try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4500000 } : undefined); rlog('rec ok ' + mime); }
+    catch (e) { rlog('rec fail ' + e.message);
       toast('الڤيديو مش مدعوم — هاخد صورة');
       shootPhoto();
       return;
@@ -1609,15 +1610,17 @@ window.LAMHA_CONFIG = {
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     rec.onstop = () => {
       const blob = new Blob(chunks, { type: mime || 'video/webm' });
+      rlog('stop chunks=' + chunks.length + ' size=' + blob.size);
+      rlog('stop chunks=' + chunks.length + ' size=' + blob.size);
       const dur = (Date.now() - S.recStart) / 1000;
       S.rec = null; S.recCanvas = null;
       $('#shutter').classList.remove('rec');
       $('#recBar').classList.remove('on');
       if (dur > 0.6 && blob.size > 2000) openReview({ blob, mime: blob.type, kind: 'video', dur });
-      else toast('التسجيل قصير جدًا');
+      else { toast('الڤيديو مامشيش على المتصفح ده — هاخد صورة'); shootPhoto(); }
     };
     S.rec = rec; S.recStart = Date.now();
-    rec.start(120);
+    try { rec.start(120); rlog('started'); } catch (e) { rlog('start fail ' + e.message); }
     $('#shutter').classList.add('rec');
     $('#recBar').classList.add('on');
     const bar = $('#recBar i');
