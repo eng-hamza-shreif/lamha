@@ -63,6 +63,7 @@ small{display:block;font-size:10px;opacity:.85;margin-top:2px}
 /* ---------- camera ---------- */
 #s-cam{background:#000}
 #src{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;top:0;left:0}
+.rec-canvas{position:absolute;top:0;left:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:-1}
 #view,#maskLayer{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #maskLayer{pointer-events:none}
 .cam-top{position:absolute;top:calc(8px + var(--safe-t));left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:0 12px;z-index:4}
@@ -1528,6 +1529,26 @@ window.LAMHA_CONFIG = {
     applyFilter(S.filter, true);
   }
 
+  // كانفس التسجيل بيتعمل ويتحط في الصفحة من الأول. كانفس مش موجود في DOM
+  // مابيبعتش فريمات على بعض المتصفحات، والتسجيل بيطلع فاضي من غير أي رسالة.
+  function ensureRecCanvas() {
+    const sw = S.gl.canvas.width, sh = S.gl.canvas.height;
+    const k = Math.min(1, 720 / Math.min(sw, sh));
+    const cw = Math.max(2, Math.round(sw * k / 2) * 2);
+    const ch = Math.max(2, Math.round(sh * k / 2) * 2);
+    if (!recCanvas) {
+      recCanvas = document.createElement('canvas');
+      recCanvas.className = 'rec-canvas';
+    }
+    // بنحطه في الصفحة بس وقت التسجيل (الشاشة بتبقى ظاهرة) — كانفس جوّه شاشة مخفية
+    // مابيبعتش فريمات خالص.
+    if (!window.__noAttach && !recCanvas.parentNode) $('#s-cam').appendChild(recCanvas);
+    if (recCanvas.width !== cw || recCanvas.height !== ch) { recCanvas.width = cw; recCanvas.height = ch; }
+    S.recCanvas = recCanvas;
+    S.recCtx = recCanvas.getContext('2d');
+    return recCanvas;
+  }
+
   function fit() {
     const c = $('#view');
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1929,8 +1950,10 @@ window.LAMHA_CONFIG = {
 
   let recCanvas = null;
   function rlog(m) { S.recLog = S.recLog || []; S.recLog.push(m); if (S.recLog.length > 12) S.recLog.shift(); }
-  async function startRec() {
+  async function startRec(switching) {
     if (S.rec) return;
+    if (!switching) { S.recCands = null; S.recStart = 0; }
+    S.gotChunk = false;
     rlog('start');
     // الميكروفون بيتجهز من أول ما الكاميرا تفتح — التسجيل نفسه مايستناش حاجة
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
@@ -1938,18 +1961,11 @@ window.LAMHA_CONFIG = {
       shootPhoto();
       return;
     }
-    const sw = S.gl.canvas.width, sh = S.gl.canvas.height;
-    // بنسجل على ٧٢٠p بالكتير — أخف على الموبايل ونفس الشكل
-    const k = Math.min(1, 720 / Math.min(sw, sh));
-    const cw = Math.max(2, Math.round(sw * k / 2) * 2);
-    const ch = Math.max(2, Math.round(sh * k / 2) * 2);
-    recCanvas = document.createElement('canvas');
-    recCanvas.width = cw; recCanvas.height = ch;
-    S.recCanvas = recCanvas;
-    S.recCtx = recCanvas.getContext('2d');
+    try { ensureRecCanvas(); } catch (e) {}
     let stream;
     try {
       stream = recCanvas.captureStream(30);
+      S.recTrack = stream.getVideoTracks()[0] || null;
       rlog('stream ok tracks=' + stream.getTracks().length);
     } catch (e) {
       rlog('stream fail ' + e.message);
@@ -1958,9 +1974,19 @@ window.LAMHA_CONFIG = {
       return;
     }
     if (S.audio) S.audio.getAudioTracks().forEach((t) => stream.addTrack(t));
-    const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4',
-      'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
-    const mime = types.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+    // اختيار الصيغة: mp4 الأول (بيتشغل على الآيفون وعلى أندرويد)، وwebm لو
+    // mp4 مش مدعوم. ولو الصيغة اللي بدأنا بيها مابتبعتش ولا فريم، بنبدّلها
+    // لوحدنا بدل ما التسجيل يطلع فاضي.
+    const hasAudio = !!(S.audio && S.audio.getAudioTracks().length);
+    const mp4 = hasAudio
+      ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4']
+      : ['video/mp4;codecs=avc1.42E01E', 'video/mp4'];
+    const webm = hasAudio
+      ? ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm']
+      : ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
+    const sup = (list) => list.filter((t) => MediaRecorder.isTypeSupported(t));
+    S.recCands = S.recCands && S.recCands.length ? S.recCands : sup(mp4).concat(sup(webm));
+    const mime = window.__forceMime || S.recCands[0] || '';
     let rec;
     try {
       rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 4000000 } : undefined);
@@ -1972,8 +1998,8 @@ window.LAMHA_CONFIG = {
       return;
     }
     const chunks = [];
-    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-    rec.onerror = (e) => rlog('rec error ' + (e.error && e.error.name));
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) { chunks.push(e.data); S.gotChunk = true; } };
+    rec.onerror = (e) => { rlog('rec error ' + (e.error && e.error.name)); console.warn('[lamha rec] error ' + (e.error && e.error.name)); };
     rec.onstop = () => {
       const type = rec.mimeType || mime || 'video/webm';
       const blob = new Blob(chunks, { type: type });
@@ -1981,15 +2007,34 @@ window.LAMHA_CONFIG = {
       let poster = '';
       try { poster = S.gl.canvas.toDataURL('image/jpeg', 0.6); } catch (e) {}
       rlog('stop chunks=' + chunks.length + ' size=' + blob.size + ' type=' + type);
-      S.rec = null; S.recCanvas = null; S.recCtx = null;
+      S.rec = null; S.recCtx = null; S.recTrack = null;
+      clearTimeout(S.recWatch);
       $('#shutter').classList.remove('rec');
       $('#recBar').classList.remove('on');
       $('#shutter').style.setProperty('--p', '0%');
       if (dur > 0.6 && blob.size > 2000) openReview({ blob: blob, mime: type, kind: 'video', dur: dur, poster: poster });
-      else { toast('الڤيديو مامشيش على المتصفح ده — هاخد صورة'); shootPhoto(); }
+      else {
+        // فشل حقيقي: بنقول بصراحة بدل ما ناخد صورة من غير ما يعرف
+        rlog('fallback size=' + blob.size + ' dur=' + dur.toFixed(2) + ' track=' + (S.recTrack ? S.recTrack.readyState : 'none'));
+        console.warn('[lamha rec] fallback size=' + blob.size + ' dur=' + dur.toFixed(2) + ' type=' + type + ' log=' + JSON.stringify(S.recLog));
+        S.lastRecFail = { size: blob.size, dur: dur, mime: type, at: Date.now(), log: (S.recLog || []).slice() };
+        toast('التسجيل مش شغال على المتصفح ده — خدت صورة بدلها. جرّب تقفل التطبيق وتفتحه تاني');
+        shootPhoto();
+      }
     };
-    S.rec = rec; S.recStart = Date.now();
+    S.rec = rec; S.recStart = S.recStart || Date.now();
     try { rec.start(120); rlog('started'); } catch (e) { rlog('start fail ' + e.message); }
+    // لو مافيش ولا فريم بعد ثانية، الصيغة دي مش شغالة على المتصفح — بدّلها
+    clearTimeout(S.recWatch);
+    S.recWatch = setTimeout(() => {
+      if (S.rec !== rec || S.gotChunk) return;
+      if (!S.recCands || S.recCands.length < 2) return;
+      rlog('no frames on ' + mime + ' — switching');
+      S.recCands.shift();
+      try { rec.onstop = null; rec.stop(); } catch (e) {}
+      S.rec = null;
+      startRec(true);
+    }, 3000);
     $('#shutter').classList.add('rec');
     $('#recBar').classList.add('on');
     const bar = $('#recBar i');
@@ -2004,12 +2049,15 @@ window.LAMHA_CONFIG = {
   }
   function stopRec() {
     clearInterval(S.recTimer);
+    S.recTrack = null;
     if (S.rec && S.rec.state !== 'inactive') { try { S.rec.stop(); } catch (e) {} }
   }
   function recFrame() {
     if (!S.recCtx || !recCanvas) return;
     S.recCtx.drawImage(S.gl.canvas, 0, 0, recCanvas.width, recCanvas.height);
     maskComposite(S.recCtx, recCanvas.width, recCanvas.height);
+    // ملاحظة: مانطلبش الفريم يدوي (requestFrame) — ده بيوقف البث التلقائي
+    // وبيسيب الڤيديو بفريم واحد. بنسيب المتصفح يبعت الفريمات لوحده.
   }
 
   // hold to record, tap to shoot
@@ -2788,18 +2836,20 @@ window.LAMHA_CONFIG = {
     $('#btnStartNoCam').addEventListener('click', () => demoMode(null, 0));
 
     startPolling();
-    // received link?
+    // أول زيارة: مابنفتحش الكاميرا لوحدنا من هنا — المستخدم ممكن يكون دخل الكاميرا
+    // أو صوّر حاجة، والوعد ده بيرجع متأخر فكان بيسحبه من شاشة المراجعة.
+    const firstVisit = !LS.get('seen');
+    LS.set('seen', 1);
     openFromLink().then((handled) => {
       if (handled) return;
       const q = new URLSearchParams(location.search);
       if (q.has('shot')) {
         const idx = Math.min(FILTERS.length - 1, Math.max(0, parseInt(q.get('shot'), 10) || 0));
         demoMode(DEMO_SRC, idx);
-      } else if (LS.get('seen')) {
+      } else if (!firstVisit && $('#s-start').classList.contains('show')) {
         startCam(S.facing);
       }
     });
-    LS.set('seen', 1);
 
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     setInterval(() => { loadItems(); }, 60000);
