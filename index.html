@@ -143,6 +143,8 @@ small{display:block;font-size:10px;opacity:.85;margin-top:2px}
 .viewer-head{position:absolute;top:calc(16px + var(--safe-t));left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;z-index:6;font-size:13px}
 .viewer-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .viewer-stage img,.viewer-stage video{width:100%;height:100%;object-fit:cover}
+.poster-note{position:absolute;left:16px;right:16px;bottom:calc(110px + var(--safe-b));text-align:center;font-size:13px;
+  background:rgba(0,0,0,.6);padding:8px 12px;border-radius:12px;color:#eee;z-index:5}
 .viewer-cap{position:absolute;left:0;right:0;bottom:calc(26px + var(--safe-b));text-align:center;font-size:16px;
   padding:0 24px;text-shadow:0 2px 10px #000;z-index:6}
 .viewer-actions{position:absolute;left:0;right:0;bottom:0;z-index:6;display:none;gap:8px;padding:10px 14px calc(14px + var(--safe-b));
@@ -172,6 +174,20 @@ small{display:block;font-size:10px;opacity:.85;margin-top:2px}
 .story-chip .ring i{width:100%;height:100%;border-radius:50%;background:#1c1c22;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;font-size:20px}
 .story-chip small{margin-top:6px;font-size:11px}
 .filter-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.search{width:100%;background:#17171d;border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-size:14px;outline:none;margin:4px 0 12px}
+.lens-row{display:flex;gap:10px;overflow-x:auto;margin:0 -14px;padding:2px 14px 10px;scrollbar-width:none}
+.lens-row::-webkit-scrollbar{display:none}
+.lens-card{flex:0 0 auto;width:96px;background:#17171d;border:1px solid var(--line);border-radius:16px;padding:8px 6px;text-align:center}
+.lens-card canvas{width:76px;height:76px;display:block;margin:0 auto}
+.lens-card small{font-size:10.5px;opacity:.85;margin-top:4px}
+.tips{display:grid;gap:8px}
+.tip{background:#17171d;border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;gap:10px;align-items:baseline}
+.tip b{color:var(--gold);font-size:13px;white-space:nowrap}
+.tip span{font-size:12.5px;color:var(--dim);line-height:1.6}
+.statrow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.stat{background:#17171d;border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
+.stat b{display:block;font-size:19px;color:var(--gold)}
+.stat small{font-size:10.5px;color:var(--dim);margin-top:2px}
 .fcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .fcard canvas{width:100%;height:110px;display:block;object-fit:cover}
 .fcard .fn{display:flex;justify-content:space-between;padding:8px 10px;font-size:12.5px}
@@ -409,8 +425,18 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
   <section id="s-discover" class="screen page">
     <header class="page-head"><button class="round back"><svg class="i"><use href="#ic-back"/></svg></button><h2>اكتشف</h2><span style="width:42px"></span></header>
     <div class="page-body">
+      <input id="discSearch" class="search" placeholder="دوّر على فلتر أو عدسة…">
+      <h3 class="sec">عدسات</h3>
+      <div id="lensRow" class="lens-row"></div>
       <h3 class="sec">كل الفلاتر — مفتوحة للكل، مفيش اشتراك</h3>
       <div id="filterGrid" class="filter-grid"></div>
+      <h3 class="sec">جرّب ده</h3>
+      <div class="tips">
+        <div class="tip"><b>دوس مطوّل</b><span>تسجيل ڤيديو لحد ١٥ ثانية، وبيتسجل بصوته.</span></div>
+        <div class="tip"><b>اسحب شمال</b><span>تغيّر الفلتر وإنت واقف على الكاميرا.</span></div>
+        <div class="tip"><b>قناع + فلتر</b><span>ينفع تشغّل قناع وتحته فلتر في نفس الوقت.</span></div>
+        <div class="tip"><b>لمحة واحدة</b><span>اللي بتبعته لصاحبك بيتفتح مرة ويتمسح.</span></div>
+      </div>
     </div>
   </section>
 
@@ -425,9 +451,14 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
           <p class="tiny" id="profStats">0 لمحة • 0 صاحب</p>
         </div>
       </div>
+      <div class="statrow" id="profStatRow"></div>
       <button id="btnInstall" class="btn ghost">ثبّت التطبيق على الشاشة</button>
+      <h3 class="sec">أصحابي</h3>
+      <div id="profFriends" class="list"></div>
+      <h3 class="sec">الإعدادات</h3>
+      <div class="kv"><span>الرسايل بتختفي بعد</span><b id="profTtl">١٠ث</b></div>
       <div class="kv"><span>الحساب</span><b id="kvId">—</b></div>
-      <p class="hint">مفيش إعلانات ومفيش تتبّع. كل حاجة على موبايلك، واللي بتبعته بيتشفر وبيتمسح بعد المشاهدة.</p>
+      <p class="hint">مفيش إعلانات ومفيش تتبّع. كل حاجة على موبايلك، واللي بتبعته بيتشفّر وبيتمسح بعد المشاهدة.</p>
       <button id="btnReset" class="btn danger">امسح كل حاجة على الجهاز</button>
     </div>
   </section>
@@ -1963,6 +1994,21 @@ window.LAMHA_CONFIG = {
   }
 
   let recCanvas = null;
+  // صورة ثابتة صغيرة من الفريم الحالي — بتتبعت مع كل ڤيديو عشان لو الجهاز
+  // اللي بيستقبل مش بيعرف يشغّل الصيغة، يشوف الفريم ومعاه سطر بدل شاشة سودة.
+  function makePoster(canvas, w) {
+    try {
+      const c = document.createElement('canvas');
+      const k = Math.min(1, (w || 420) / canvas.width);
+      c.width = Math.max(2, Math.round(canvas.width * k));
+      c.height = Math.max(2, Math.round(canvas.height * k));
+      c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.55);
+    } catch (e) { return ''; }
+  }
+  function canPlay(mime) {
+    try { return !!document.createElement('video').canPlayType(mime || ''); } catch (e) { return false; }
+  }
   function rlog(m) { S.recLog = S.recLog || []; S.recLog.push(m); if (S.recLog.length > 12) S.recLog.shift(); }
   async function startRec(switching) {
     if (S.rec) return;
@@ -2018,8 +2064,7 @@ window.LAMHA_CONFIG = {
       const type = rec.mimeType || mime || 'video/webm';
       const blob = new Blob(chunks, { type: type });
       const dur = (Date.now() - S.recStart) / 1000;
-      let poster = '';
-      try { poster = S.gl.canvas.toDataURL('image/jpeg', 0.6); } catch (e) {}
+      const poster = makePoster(S.gl.canvas, 420);
       rlog('stop chunks=' + chunks.length + ' size=' + blob.size + ' type=' + type);
       S.rec = null; S.recCtx = null; S.recTrack = null;
       clearTimeout(S.recWatch);
@@ -2282,6 +2327,7 @@ window.LAMHA_CONFIG = {
       caption,
       media: S.capture.kind,
       dur: S.capture.dur || 0,
+      poster: S.capture.kind === 'video' ? (S.capture.poster || '') : '',
       expiresAt: Date.now() + 24 * 3600 * 1000
     }, blob);
     toast('نزلت على قصتك • ٢٤ ساعة');
@@ -2348,7 +2394,8 @@ window.LAMHA_CONFIG = {
       S.inAppSent = inApp;
       const data = b64.enc(new Uint8Array(await small.arrayBuffer()));
       const k = await newKey();
-      const payload = { t: 'snap', from: LS.get('name', 'لمحة'), caption, mime: small.type, kind: S.capture.kind, dur: S.capture.dur || 0, data, ts: Date.now() };
+      const payload = { t: 'snap', from: LS.get('name', 'لمحة'), caption, mime: small.type, kind: S.capture.kind, dur: S.capture.dur || 0,
+        poster: S.capture.kind === 'video' ? (S.capture.poster || '') : '', data, ts: Date.now() };
       const id = uid(10);
       await Cloud.put('s-' + id, await encryptJSON(k.key, payload), 7 * 24 * 3600);
       const link = appURL('#s=' + id + '&k=' + b64.url(k.raw));
@@ -2387,7 +2434,8 @@ window.LAMHA_CONFIG = {
       const f = S.friends.find((x) => x.id === fid);
       if (!f || !f.threadId || !f.keyRaw) continue;
       try {
-        const sq = await sendRelay(f, { kind: 'snap', data: data, mime: small.type, caption: it.caption || '', ts: Date.now(), from: myName() });
+        const sq = await sendRelay(f, { kind: 'snap', data: data, mime: small.type, caption: it.caption || '',
+          poster: it.poster || '', ts: Date.now(), from: myName() });
         S.msgs[f.id] = S.msgs[f.id] || [];
         S.msgs[f.id].push({ me: true, text: '📷 لمحة مبعوتة', caption: it.caption || '', ts: Date.now(), expiresAt: 0, seq: sq, state: 'sent' });
         f.sent = (f.sent || 0) + 1;
@@ -2491,8 +2539,27 @@ window.LAMHA_CONFIG = {
       clearTimeout(S.viewTimer);
       S.viewTimer = setTimeout(closeViewer, dur * 1000 + 200);
     };
+    const showPoster = (note) => {
+      stage.innerHTML = '';
+      if (obj.poster) {
+        const im = document.createElement('img');
+        im.src = obj.poster;
+        stage.appendChild(im);
+      }
+      const n = document.createElement('div');
+      n.className = 'poster-note';
+      n.textContent = note;
+      stage.appendChild(n);
+      runBar(6);
+    };
+    if (obj.kind === 'video' && !canPlay(blob.type) && obj.poster) {
+      showPoster('الڤيديو ده متسجل بصيغة مش بتتشغل على الجهاز ده — دي أول لقطة منه');
+      $('#viewerCap').textContent = obj.caption || '';
+      return;
+    }
     if (obj.kind === 'video') {
       const v = document.createElement('video');
+      if (obj.poster) v.poster = obj.poster;
       v.src = url;
       v.setAttribute('playsinline', '');
       v.setAttribute('webkit-playsinline', '');
@@ -2505,7 +2572,10 @@ window.LAMHA_CONFIG = {
         if (pr && pr.catch) pr.catch(() => { v.muted = true; v.play().catch(() => {}); });
       };
       v.addEventListener('loadedmetadata', begin, { once: true });
-      v.addEventListener('error', () => runBar(10), { once: true });
+      v.addEventListener('error', () => {
+        if (obj.poster) showPoster('الڤيديو ماشتغلش على الجهاز ده — دي أول لقطة منه');
+        else runBar(10);
+      }, { once: true });
       setTimeout(() => { if (v.readyState < 1) begin(); }, 1200);
       v.addEventListener('ended', closeViewer);
     } else {
@@ -2556,7 +2626,7 @@ window.LAMHA_CONFIG = {
   async function viewLocal(it) {
     const blob = await mediaGet(it.id);
     if (!blob) { toast('الملف مش موجود'); return; }
-    const obj = { kind: it.media, mime: blob.type, caption: it.caption, from: 'قصتي', data: b64.enc(new Uint8Array(await blob.arrayBuffer())) };
+    const obj = { kind: it.media, mime: blob.type, caption: it.caption, poster: it.poster || '', from: 'قصتي', data: b64.enc(new Uint8Array(await blob.arrayBuffer())) };
     showReceived(obj, true, it.id);
   }
   $('#myStoryShare').addEventListener('click', async () => {
@@ -2683,7 +2753,7 @@ window.LAMHA_CONFIG = {
               const sid = uid(8);
               const bin = b64.dec(obj.data || '');
               await mediaPut('snap-' + sid, new Blob([bin], { type: obj.mime || 'image/jpeg' }));
-              S.msgs[f.id].push({ snapId: sid, text: '📷 لمحة — افتحها مرة واحدة', caption: obj.caption || '', me: false, ts: obj.ts || Date.now(), expiresAt: 0, seq: n, peer: peer, state: 'delivered' });
+              S.msgs[f.id].push({ snapId: sid, text: '📷 لمحة — افتحها مرة واحدة', caption: obj.caption || '', poster: obj.poster || '', me: false, ts: obj.ts || Date.now(), expiresAt: 0, seq: n, peer: peer, state: 'delivered' });
             } else {
               S.msgs[f.id].push({ text: obj.text || '', me: false, ts: obj.ts || Date.now(), expiresAt: LS.get('ttl', 10) ? Date.now() + LS.get('ttl', 10) * 1000 : 0, seq: n, peer: peer, state: 'delivered' });
             }
@@ -2811,7 +2881,7 @@ window.LAMHA_CONFIG = {
   async function openSnapMessage(f, m) {
     const blob = await mediaGet('snap-' + m.snapId);
     if (!blob) { toast('اللمحة دي اتشافت واتمسحت'); return; }
-    const obj = { kind: blob.type.indexOf('video') === 0 ? 'video' : 'photo', mime: blob.type, caption: m.caption || '', from: f.name, data: b64.enc(new Uint8Array(await blob.arrayBuffer())) };
+    const obj = { kind: blob.type.indexOf('video') === 0 ? 'video' : 'photo', mime: blob.type, caption: m.caption || '', poster: m.poster || '', from: f.name, data: b64.enc(new Uint8Array(await blob.arrayBuffer())) };
     showReceived(obj, false);
     if (m.seq && m.peer) {
       try {
@@ -2863,6 +2933,7 @@ window.LAMHA_CONFIG = {
 
   // ---------------------------------------------------------------- discover
   function renderDiscover() {
+    renderLenses();
     const g = $('#filterGrid');
     if (g.dataset.built) return;
     g.dataset.built = '1';
@@ -2890,6 +2961,52 @@ window.LAMHA_CONFIG = {
     };
   }
 
+  // كل العدسات في صف واحد، ودوسة واحدة تحطها على الكاميرا
+  function renderLenses() {
+    const row = $('#lensRow');
+    if (!row || row.dataset.built) return;
+    row.dataset.built = '1';
+    MDEF.list.forEach((id) => {
+      const def = MDEF.defs[id];
+      const b = document.createElement('button');
+      b.className = 'lens-card';
+      b.dataset.name = def.name;
+      const cv = document.createElement('canvas');
+      cv.width = 152; cv.height = 152;
+      const ctx = cv.getContext('2d');
+      ctx.save(); ctx.translate(76, 76);
+      try { window.Lamha.MASKS.draw(ctx, id, 128); } catch (e) {}
+      ctx.restore();
+      const sp = document.createElement('small');
+      sp.textContent = def.name;
+      b.appendChild(cv); b.appendChild(sp);
+      b.onclick = () => {
+        addMask(id);
+        go('#s-cam');
+        toast('القناع اتحط — حرّكه بإيدك على وشك');
+      };
+      row.appendChild(b);
+    });
+  }
+
+  // بحث في الفلاتر والعدسات
+  (function discoverSearch() {
+    const inp = document.getElementById('discSearch');
+    if (!inp) return;
+    const apply = () => {
+      const q = inp.value.trim();
+      $$('#filterGrid .fcard').forEach((c) => {
+        const t = c.textContent || '';
+        c.style.display = (!q || t.indexOf(q) >= 0) ? '' : 'none';
+      });
+      $$('#lensRow .lens-card').forEach((c) => {
+        const t = c.dataset.name || '';
+        c.style.display = (!q || t.indexOf(q) >= 0) ? '' : 'none';
+      });
+    };
+    inp.addEventListener('input', apply);
+  })();
+
   // ---------------------------------------------------------------- profile
   function renderProfile() {
     const name = LS.get('name', 'لمحة');
@@ -2897,7 +3014,51 @@ window.LAMHA_CONFIG = {
     $('#profAva').textContent = name.slice(0, 1);
     $('#myAva').textContent = name.slice(0, 1);
     const sent = S.items.filter((i) => i.kind === 'sent').length;
+    const stories = S.items.filter((i) => i.kind === 'story').length;
+    const msgs = Object.keys(S.msgs || {}).reduce((a, k) => a + (S.msgs[k] || []).length, 0);
+    const streaks = S.friends.reduce((a, f) => a + (f.streak || 0), 0);
+    const score = sent * 2 + msgs + streaks * 3;
     $('#profStats').textContent = sent + ' لمحة مبعوتة • ' + S.friends.length + ' صاحب';
+    const row = $('#profStatRow');
+    if (row) {
+      row.innerHTML =
+        '<div class="stat"><b>' + score + '</b><small>سكور</small></div>' +
+        '<div class="stat"><b>' + (S.friends.length ? Math.max.apply(null, S.friends.map((f) => f.streak || 0)) : 0) + '</b><small>أطول سلسلة</small></div>' +
+        '<div class="stat"><b>' + stories + '</b><small>في قصتك</small></div>';
+    }
+    const fl = $('#profFriends');
+    if (fl) {
+      fl.innerHTML = '';
+      if (!S.friends.length) fl.innerHTML = '<p class="hint">لسه مفيش أصحاب. اضغط + في الدردشة وخد لينك الدعوة.</p>';
+      S.friends.forEach((f) => {
+        const d = document.createElement('div');
+        d.className = 'row';
+        d.innerHTML = '<div class="ava">' + esc((f.name || '؟').slice(0, 1)) + '</div><div class="grow"><b>' + esc(f.name) +
+          '</b><div class="sub">' + (f.threadId ? 'متوصل' : 'دعوة على الجهاز') + (f.streak ? ' • 🔥' + f.streak : '') + '</div></div>';
+        const b = document.createElement('button');
+        b.className = 'round small';
+        b.textContent = '✕';
+        b.onclick = () => {
+          if (!confirm('تشيل ' + f.name + ' من أصحابك؟')) return;
+          S.friends = S.friends.filter((x) => x.id !== f.id);
+          saveFriends(); renderProfile(); renderChats(); renderStories();
+          toast('اتشال');
+        };
+        d.appendChild(b);
+        fl.appendChild(d);
+      });
+    }
+    const ttl = LS.get('ttl', 10);
+    if ($('#profTtl')) {
+      $('#profTtl').textContent = ttl === 10 ? '١٠ث' : ttl === 60 ? 'دقيقة' : ttl === 3600 ? 'ساعة' : '٢٤س';
+      $('#profTtl').onclick = () => {
+        const cur = LS.get('ttl', 10);
+        const next = cur === 10 ? 60 : cur === 60 ? 3600 : cur === 3600 ? 86400 : 10;
+        LS.set('ttl', next);
+        renderProfile();
+        toast('الرسايل هتختفي بعد ' + $('#profTtl').textContent);
+      };
+    }
     $('#kvId').textContent = LS.get('uid', '—');
   }
   $('#profName').addEventListener('change', () => {
