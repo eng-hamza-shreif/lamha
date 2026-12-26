@@ -87,7 +87,9 @@ small{display:block;font-size:10px;opacity:.85;margin-top:2px}
 .fitem.on span{color:var(--gold);font-weight:700}
 .shutter-row{display:flex;align-items:center;justify-content:space-between;padding:6px 26px 10px}
 .side{display:flex;flex-direction:column;align-items:center;color:#fff;opacity:.9;width:56px}
-#shutter{width:76px;height:76px;border-radius:50%;border:5px solid #fff;display:flex;align-items:center;justify-content:center;position:relative}
+#shutter{width:76px;height:76px;border-radius:50%;border:5px solid #fff;display:flex;align-items:center;justify-content:center;position:relative;
+  touch-action:none;-webkit-tap-highlight-color:transparent}
+.cam-bottom{touch-action:manipulation}
 #shutter span{width:60px;height:60px;border-radius:50%;background:#fff;transition:.12s}
 #shutter .ring{position:absolute;inset:-7px;border-radius:50%;opacity:0;transition:opacity .15s;
   background:conic-gradient(var(--red) var(--p,0%), rgba(255,255,255,.16) 0)}
@@ -143,6 +145,12 @@ small{display:block;font-size:10px;opacity:.85;margin-top:2px}
 .viewer-stage img,.viewer-stage video{width:100%;height:100%;object-fit:cover}
 .viewer-cap{position:absolute;left:0;right:0;bottom:calc(26px + var(--safe-b));text-align:center;font-size:16px;
   padding:0 24px;text-shadow:0 2px 10px #000;z-index:6}
+.viewer-actions{position:absolute;left:0;right:0;bottom:0;z-index:6;display:none;gap:8px;padding:10px 14px calc(14px + var(--safe-b));
+  background:linear-gradient(to top,rgba(0,0,0,.85),rgba(0,0,0,.35) 70%,transparent)}
+#s-viewer.has-actions .viewer-actions{display:flex}
+#s-viewer.has-actions .viewer-cap{bottom:calc(78px + var(--safe-b))}
+.viewer-actions .btn{flex:1}
+.viewer-actions #viewerMute{flex:0 0 54px;font-size:18px}
 .viewer-taps{position:absolute;inset:0;display:flex;z-index:4}
 .viewer-taps div{flex:1}
 
@@ -176,6 +184,8 @@ small{display:block;font-size:10px;opacity:.85;margin-top:2px}
 
 /* ---------- thread ---------- */
 .thread-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+.msg .st{font-size:10.5px;opacity:.7;margin-inline-start:5px;letter-spacing:-1px}
+.msg.you .st{opacity:.5}
 .msg{max-width:78%;padding:10px 13px;border-radius:16px;font-size:14px;line-height:1.5;position:relative}
 .msg.me{align-self:flex-start;background:var(--gold);color:#141414;border-bottom-right-radius:4px}
 .msg.you{align-self:flex-end;background:#26262e;border-bottom-left-radius:4px}
@@ -350,6 +360,10 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     <div class="viewer-head"><span id="viewerWho"></span><button id="viewerClose" class="round"><svg class="i"><use href="#ic-close"/></svg></button></div>
     <div class="viewer-stage" id="viewerStage"></div>
     <div class="viewer-cap" id="viewerCap"></div>
+    <div class="viewer-actions" id="viewerActions">
+      <button id="viewerSend" class="btn primary">ابعت لصاحبك</button>
+      <button id="viewerMute" class="btn dark">🔊</button>
+    </div>
     <div class="viewer-taps"><div id="tapPrev"></div><div id="tapNext"></div></div>
   </section>
 
@@ -2300,6 +2314,15 @@ window.LAMHA_CONFIG = {
   $('#sheetSend').addEventListener('click', async () => {
     if (!S.pick.size) { toast('اختار مين يبعتله'); return; }
     if (!Cloud.on()) { toast('السيرفر مش متظبط'); return; }
+    if (S.sheetMode === 'item' && S.sheetItem) {
+      const it = S.sheetItem, ids = Array.from(S.pick);
+      S.sheetMode = null; S.sheetItem = null;
+      $('#sheet').classList.remove('show');
+      toast('بترفع…');
+      const n = await sendStoredSnap(it, ids);
+      toast(n ? ('اتبعتت لـ ' + n + ' • بتتفتح مرة واحدة') : 'مفيش صاحب متوصل — ابعتهوله دعوتك');
+      return;
+    }
     $('#sheet').classList.remove('show');
     toast('بترفع…');
     try {
@@ -2314,9 +2337,9 @@ window.LAMHA_CONFIG = {
         const f = S.friends.find((x) => x.id === fid);
         if (!f || !f.threadId || !f.keyRaw) continue;
         try {
-          await sendRelay(f, { kind: 'snap', data: b64data, mime: small.type, caption: caption, ts: Date.now(), from: myName() });
+          const sq = await sendRelay(f, { kind: 'snap', data: b64data, mime: small.type, caption: caption, ts: Date.now(), from: myName() });
           S.msgs[f.id] = S.msgs[f.id] || [];
-          S.msgs[f.id].push({ me: true, text: '📷 لمحة مبعوتة', ts: Date.now(), expiresAt: 0 });
+          S.msgs[f.id].push({ me: true, text: '📷 لمحة مبعوتة', ts: Date.now(), expiresAt: 0, seq: sq, state: 'sent' });
           bumpStreak(f);
           inApp++;
         } catch (e) {}
@@ -2352,6 +2375,29 @@ window.LAMHA_CONFIG = {
       toast('الرفع فشل، جرّب تاني');
     }
   });
+
+  // بتبعث حاجة محفوظة على الجهاز (ستوري أو لمحة) لأصحاب متوصلين
+  async function sendStoredSnap(it, ids) {
+    const blob = await mediaGet(it.id);
+    if (!blob) { toast('الملف مش موجود على الجهاز'); return 0; }
+    const small = await shrink(blob);
+    const data = b64.enc(new Uint8Array(await small.arrayBuffer()));
+    let n = 0;
+    for (const fid of ids) {
+      const f = S.friends.find((x) => x.id === fid);
+      if (!f || !f.threadId || !f.keyRaw) continue;
+      try {
+        const sq = await sendRelay(f, { kind: 'snap', data: data, mime: small.type, caption: it.caption || '', ts: Date.now(), from: myName() });
+        S.msgs[f.id] = S.msgs[f.id] || [];
+        S.msgs[f.id].push({ me: true, text: '📷 لمحة مبعوتة', caption: it.caption || '', ts: Date.now(), expiresAt: 0, seq: sq, state: 'sent' });
+        f.sent = (f.sent || 0) + 1;
+        bumpStreak(f);
+        n++;
+      } catch (e) {}
+    }
+    if (n) { LS.set('msgs', S.msgs); saveFriends(); }
+    return n;
+  }
 
   async function shareLink(link, title) {
     try {
@@ -2409,8 +2455,11 @@ window.LAMHA_CONFIG = {
     $('#viewerStage').innerHTML = '<div class="burned"><div class="big">👁️</div><p>اللمحة دي اتشافت واتمسحت.</p><p class="tiny">اللمحات بتتفتح مرة واحدة بس.</p><button class="btn ghost" onclick="location.reload()">تمام</button></div>';
     $('#bars').innerHTML = '';
   }
+  let viewItemId = null;
   function closeViewer() {
     clearTimeout(S.viewTimer);
+    viewItemId = null;
+    $('#s-viewer').classList.remove('has-actions');
     const st = $('#viewerStage');
     const v = st.querySelector('video');
     if (v) { try { v.pause(); } catch (e) {} }
@@ -2419,7 +2468,10 @@ window.LAMHA_CONFIG = {
     $('#bars').innerHTML = '';
     go('#s-cam');
   }
-  function showReceived(obj, isStory) {
+  function showReceived(obj, isStory, itemId) {
+    viewItemId = itemId || null;
+    const sv = $('#s-viewer');
+    if (sv) sv.classList.toggle('has-actions', !!viewItemId);
     go('#s-viewer');
     $('#viewerWho').textContent = (obj.from || 'لمحة') + (isStory ? ' • قصة' : '');
     const stage = $('#viewerStage');
@@ -2465,6 +2517,20 @@ window.LAMHA_CONFIG = {
     $('#viewerCap').textContent = obj.caption || '';
   }
   $('#viewerClose').addEventListener('click', closeViewer);
+  $('#viewerSend').addEventListener('click', () => {
+    const it = viewItemId ? S.items.find((x) => x.id === viewItemId) : null;
+    if (!it) { toast('الحاجة دي مش محفوظة على الجهاز'); return; }
+    if (!S.friends.length) { toast('ضيف صاحبك الأول من الدردشة'); return; }
+    S.sheetMode = 'item'; S.sheetItem = it;
+    S.pick = new Set();
+    openSheet();
+  });
+  $('#viewerMute').addEventListener('click', () => {
+    const v = $('#viewerStage').querySelector('video');
+    if (!v) return;
+    v.muted = !v.muted;
+    $('#viewerMute').textContent = v.muted ? '🔇' : '🔊';
+  });
 
   // ---------------------------------------------------------------- my story
   function renderMyStory() {
@@ -2491,7 +2557,7 @@ window.LAMHA_CONFIG = {
     const blob = await mediaGet(it.id);
     if (!blob) { toast('الملف مش موجود'); return; }
     const obj = { kind: it.media, mime: blob.type, caption: it.caption, from: 'قصتي', data: b64.enc(new Uint8Array(await blob.arrayBuffer())) };
-    showReceived(obj, true);
+    showReceived(obj, true, it.id);
   }
   $('#myStoryShare').addEventListener('click', async () => {
     const items = S.items.filter((i) => i.kind === 'story');
@@ -2560,6 +2626,9 @@ window.LAMHA_CONFIG = {
     return crypto.subtle.importKey('raw', b64.unurl(f.keyRaw), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
   }
 
+  function ackKey(kind, threadId, writer, target, seq) {
+    return kind + '-' + threadId + '-' + writer + '-' + target + '-' + seq;
+  }
   async function sendRelay(f, obj) {
     const key = await friendKey(f);
     if (!key) throw new Error('no key');
@@ -2567,6 +2636,7 @@ window.LAMHA_CONFIG = {
     const body = await encryptJSON(key, obj);
     await Cloud.put('m-' + f.threadId + '-' + myUid() + '-' + f.seq, body);
     saveFriends();
+    return f.seq;
   }
 
   // قائمة أعضاء الخيط: كل واحد بيسجّل نفسه، والباقي بيعرف مين معاه
@@ -2606,14 +2676,16 @@ window.LAMHA_CONFIG = {
           try {
             const obj = await decryptJSON(key, raw);
             Cloud.del('m-' + f.threadId + '-' + peer + '-' + n);
+            // إيصال وصول: بنكتبه في المخزن المشفّر، والمرسل بيقراه ويعلّم الرسالة
+            try { await Cloud.put(ackKey('a', f.threadId, myUid(), peer, n), await encryptJSON(key, { ts: Date.now() }), 86400); } catch (e) {}
             S.msgs[f.id] = S.msgs[f.id] || [];
             if (obj.kind === 'snap') {
               const sid = uid(8);
               const bin = b64.dec(obj.data || '');
               await mediaPut('snap-' + sid, new Blob([bin], { type: obj.mime || 'image/jpeg' }));
-              S.msgs[f.id].push({ snapId: sid, text: '📷 لمحة — افتحها مرة واحدة', caption: obj.caption || '', me: false, ts: obj.ts || Date.now(), expiresAt: 0 });
+              S.msgs[f.id].push({ snapId: sid, text: '📷 لمحة — افتحها مرة واحدة', caption: obj.caption || '', me: false, ts: obj.ts || Date.now(), expiresAt: 0, seq: n, peer: peer, state: 'delivered' });
             } else {
-              S.msgs[f.id].push({ text: obj.text || '', me: false, ts: obj.ts || Date.now(), expiresAt: LS.get('ttl', 10) ? Date.now() + LS.get('ttl', 10) * 1000 : 0 });
+              S.msgs[f.id].push({ text: obj.text || '', me: false, ts: obj.ts || Date.now(), expiresAt: LS.get('ttl', 10) ? Date.now() + LS.get('ttl', 10) * 1000 : 0, seq: n, peer: peer, state: 'delivered' });
             }
             LS.set('msgs', S.msgs);
             bumpStreak(f);
@@ -2623,8 +2695,27 @@ window.LAMHA_CONFIG = {
           n++;
         }
       }
+      // إيصالات الوصول والفتح لرسايلي أنا (آخر رسالتين بس، ومرة كل تلات لفات)
+      S.ackTick = (S.ackTick || 0) + 1;
+      if (S.ackTick % 3 === 1 && (f.peers || []).length) {
+        const peer = f.peers[0];
+        const mine = (S.msgs[f.id] || []).filter((m) => m.me && m.seq).slice(-2);
+        for (const m of mine) {
+          if (m.state === 'opened') continue;
+          try {
+            const o = await Cloud.get(ackKey('o', f.threadId, peer, myUid(), m.seq));
+            if (o) { m.state = 'opened'; Cloud.del(ackKey('o', f.threadId, peer, myUid(), m.seq)); continue; }
+            if (m.state !== 'delivered') {
+              const a = await Cloud.get(ackKey('a', f.threadId, peer, myUid(), m.seq));
+              if (a) { m.state = 'delivered'; Cloud.del(ackKey('a', f.threadId, peer, myUid(), m.seq)); }
+            }
+          } catch (e) {}
+        }
+        LS.set('msgs', S.msgs);
+      }
       saveFriends();
     }
+    if ($('#s-thread').classList.contains('show')) renderThread();
     if ($('#s-chat').classList.contains('show')) renderChats();
   }
 
@@ -2675,7 +2766,11 @@ window.LAMHA_CONFIG = {
     msgs.forEach((m) => {
       const d = document.createElement('div');
       d.className = 'msg ' + (m.me ? 'me' : 'you') + (m.snapId ? ' snapcard' : '');
-      d.innerHTML = esc(m.text) + (m.caption ? '<br><span class="cap">' + esc(m.caption) + '</span>' : '') + '<span class="t">' + (m.expiresAt ? 'بتختفي' : '') + '</span>';
+      const st = m.me
+        ? (m.state === 'opened' ? '👁' : m.state === 'delivered' ? '✓✓' : m.state === 'sent' ? '✓' : (m.seq ? '✓' : '•'))
+        : (m.snapId ? 'افتح' : '');
+      d.innerHTML = esc(m.text) + (m.caption ? '<br><span class="cap">' + esc(m.caption) + '</span>' : '') +
+        '<span class="t">' + (m.expiresAt ? 'بتختفي' : '') + '</span>' + (st ? '<span class="st">' + st + '</span>' : '');
       if (m.snapId) {
         d.style.cursor = 'pointer';
         d.onclick = () => openSnapMessage(f, m);
@@ -2701,8 +2796,13 @@ window.LAMHA_CONFIG = {
     inp.value = '';
     renderThread();
     if (f && f.threadId && f.keyRaw) {
-      try { await sendRelay(f, { text: txt, ts: m.ts, from: myName() }); bumpStreak(f); }
-      catch (e) { toast('الرسالة اتبعتت على الجهاز بس — مفيش اتصال'); }
+      try {
+        m.seq = await sendRelay(f, { text: txt, ts: m.ts, from: myName() });
+        m.state = 'sent';
+        LS.set('msgs', S.msgs);
+        renderThread();
+        bumpStreak(f);
+      } catch (e) { toast('الرسالة اتبعتت على الجهاز بس — مفيش اتصال'); }
     } else {
       toast('الصاحب ده مش متوصل — ابعتهوله دعوتك');
     }
@@ -2713,6 +2813,12 @@ window.LAMHA_CONFIG = {
     if (!blob) { toast('اللمحة دي اتشافت واتمسحت'); return; }
     const obj = { kind: blob.type.indexOf('video') === 0 ? 'video' : 'photo', mime: blob.type, caption: m.caption || '', from: f.name, data: b64.enc(new Uint8Array(await blob.arrayBuffer())) };
     showReceived(obj, false);
+    if (m.seq && m.peer) {
+      try {
+        const key = await friendKey(f);
+        if (key) await Cloud.put(ackKey('o', f.threadId, myUid(), m.peer, m.seq), await encryptJSON(key, { ts: Date.now() }), 86400);
+      } catch (e) {}
+    }
     await mediaDel('snap-' + m.snapId);
     S.msgs[f.id] = (S.msgs[f.id] || []).filter((x) => x.snapId !== m.snapId);
     LS.set('msgs', S.msgs);
@@ -2855,7 +2961,11 @@ window.LAMHA_CONFIG = {
     setInterval(() => { loadItems(); }, 60000);
   }
 
-  window.__lamha = { S: S, F: F, MDEF: MDEF, api: { makeInvite: makeInvite, addFriendFromLink: addFriendFromLink, pollRelay: pollRelay } };
+  window.__lamha = { S: S, F: F, MDEF: MDEF, api: {
+    makeInvite: makeInvite, addFriendFromLink: addFriendFromLink, pollRelay: pollRelay,
+    // أدوات للتشخيص والاختبار من غير ما نلمس الكاميرا
+    addItem: addItem, mediaPut: mediaPut, sendStoredSnap: sendStoredSnap, openSheet: openSheet
+  } };
 
   document.addEventListener('DOMContentLoaded', boot);
 })();
