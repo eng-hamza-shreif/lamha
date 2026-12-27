@@ -1725,13 +1725,21 @@ window.LAMHA_CONFIG = {
       if (!S.demo) {
         // التعرف على الوش هو أغلى حاجة في الفريم: بنشغّله على إطار أصغر
         // وبمعدل أبطأ لما مفيش قناع محتاج يتبع الوش.
-        const every = S.masks.length ? 140 : (S.faceEvery || 320);
+        const noFaceFor = F.noFaceSince ? (Date.now() - F.noFaceSince) : 0;
+        // الوش واقف أو مش موجود خالص: مش محتاجين ٧ كشوف في الثانية
+        const calm = (F.still > 3) || noFaceFor > 1500;
+        const every = S.masks.length
+          ? (calm ? 420 : 140)
+          : (calm ? 900 : (S.faceEvery || 600));
         if (F.ready && t - F.last >= every) {
           const side = S.masks.length ? 640 : 480;
           const df = rotatedFrame(video, S.gl.rot || 0, side, 2);
           updateFace(df, t);
         }
-        if (F.lm && S.masks.length) { placeMasks(); drawMasks(); }
+        if (F.lm && S.masks.length) {
+          // بنعيد رسم القناع بس لما الوش يتحرك أو القناع نفسه يتغيّر
+          if (F.still <= 3 || S.maskDirty) { placeMasks(); drawMasks(); S.maskDirty = false; }
+        }
       }
     }
     requestAnimationFrame(loop);
@@ -1796,6 +1804,7 @@ window.LAMHA_CONFIG = {
         const m = S.masks[S.selMask];
         m.x = e.clientX / window.innerWidth;
         m.y = e.clientY / window.innerHeight;
+        S.maskDirty = true;
         drawMasks();
         return;
       }
@@ -1885,6 +1894,8 @@ window.LAMHA_CONFIG = {
   function detectOn(frame) {
     if (!frame) return null;
     F.seq += 1;
+    window.__lamhaStats = window.__lamhaStats || { detects: 0 };
+    window.__lamhaStats.detects++;
     try {
       const r = F.model.detectForVideo(frame, F.seq * 20);
       return (r && r.faceLandmarks && r.faceLandmarks[0]) || null;
@@ -1929,17 +1940,27 @@ window.LAMHA_CONFIG = {
     const lm = detectOn(frame);
     if (!lm) {
       F.lm = null;
-      if (t - F.lastFace > 1500 && !F.probing) { F.lastFace = t; probeRotation($('#src')); }
+      F.noFaceSince = F.noFaceSince || Date.now();
+      // مفيش وش خالص: بنجرّب الاتجاهات كل ٥ ثواني بدل كل ١.٥ — كل تجربة ٤ كشوف
+      if (t - F.lastFace > 5000 && !F.probing) { F.lastFace = t; probeRotation($('#src')); }
       return;
     }
     F.rotSettled = true;
     F.lastFace = t;
+    F.noFaceSince = 0;
     const L = (i) => mapPt(lm[i]);
     const e1 = L(33), e2 = L(263), nose = L(1), top = L(10), chin = L(152), ch1 = L(234), ch2 = L(454);
     F.geo = { eyeY: (e1.y + e2.y) / 2, noseY: nose.y, chinY: chin.y, topY: top.y, rot: S.gl.rot, inv: F.invVotes, lock: F.lockUntil || 0 };
     judgeOrientation(e1, e2, nose, chin, top);
+    // لو الوش واقف مش بيتحرك، مش محتاجين نعيد الكشف ٧ مرات في الثانية
+    const nEx = (e1.x + e2.x) / 2, nEy = (e1.y + e2.y) / 2, nFw = Math.abs(ch1.x - ch2.x);
+    if (F.prevLm) {
+      const d = Math.abs(nEx - F.prevLm.ex) + Math.abs(nEy - F.prevLm.ey) + Math.abs(nFw - F.prevLm.fw) * 0.6;
+      F.still = d < 0.006 ? (F.still || 0) + 1 : 0;
+    }
+    F.prevLm = { ex: nEx, ey: nEy, fw: nFw };
     F.lm = {
-      ex: (e1.x + e2.x) / 2, ey: (e1.y + e2.y) / 2,
+      ex: nEx, ey: nEy,
       nx: nose.x, ny: nose.y,
       tx: top.x, ty: top.y,
       cy: chin.y,
@@ -2045,6 +2066,7 @@ window.LAMHA_CONFIG = {
       initFace().then(() => { if (F.ready) { fit(); toast('جاهز — حرّك القناع على وشك'); } });
     }
     S.masks.push({ id: id, x: 0.5, y: def.anchor === 'nose' ? 0.50 : 0.42, size: 0.34 });
+    S.maskDirty = true;
     S.selMask = S.masks.length - 1;
     drawMasks();
     $('#maskTray').classList.remove('open');
