@@ -1576,7 +1576,8 @@ window.LAMHA_CONFIG = {
     try { await v.play(); } catch (e) {}
     S.demo = null;
     await new Promise((r) => setTimeout(r, 120));
-    initFace();
+    // موديل تتبّع الوش (MediaPipe) تقيل: مش بنحمّله غير لما المستخدم يستعمل قناع.
+    // من غيره الكاميرا مجرد شيدر خفيف، ومفيش أي كشف وش في الفريم.
     if (!S.audio) {
       navigator.mediaDevices.getUserMedia({ audio: true }).then((a) => { S.audio = a; }).catch(() => { S.audio = null; });
     }
@@ -1629,7 +1630,7 @@ window.LAMHA_CONFIG = {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let w = Math.round(window.innerWidth * dpr);
     let h = Math.round(window.innerHeight * dpr);
-    const cap = 1440;
+    const cap = S.renderCap || 1200;
     const k = Math.min(1, cap / Math.max(w, h));
     w = Math.round(w * k); h = Math.round(h * k);
     S.gl.size(w, h);
@@ -1666,8 +1667,25 @@ window.LAMHA_CONFIG = {
   window.addEventListener('orientationchange', () => setTimeout(() => { if (S.gl) fit(); }, 250));
 
   let lastThumb = 0;
+  // جودة تلقائية: لو الجهاز مش لاحق، بننزّل مقاس الرسم ومعدل التعرف بدل ما نتلّت
+  function autoQuality(t) {
+    S.qSamples = S.qSamples || [];
+    if (S.lastFrameT) S.qSamples.push(t - S.lastFrameT);
+    S.lastFrameT = t;
+    if (S.qSamples.length < 90) return;
+    const avg = S.qSamples.reduce((a, b) => a + b, 0) / S.qSamples.length;
+    S.qSamples = [];
+    if (avg > 62 && !S.qLow) {
+      S.qLow = true; S.renderCap = 900; S.faceEvery = 240;
+      fit();
+    } else if (avg < 34 && S.qLow && S.qUpAt == null) {
+      S.qUpAt = t + 8000;          // مش بنرجع للأعلى غير بعد استقرار
+    }
+  }
+
   function loop(t) {
     if (!S.running) return;
+    autoQuality(t);
     const video = $('#src');
     let src = S.demo;
     if (!src && video.readyState >= 2) {
@@ -1678,9 +1696,16 @@ window.LAMHA_CONFIG = {
     if (src) {
       S.gl.draw(src, FILTERS[S.filter].id, S.amt, t / 1000);
       if (S.rec && S.recCanvas) recFrame();
-      if (t - lastThumb > 650) { lastThumb = t; paintThumbs(src, t / 1000); }
+      if (t - lastThumb > 420 && S.running) { lastThumb = t; paintThumbs(src, t / 1000); }
       if (!S.demo) {
-        updateFace(src, t);
+        // التعرف على الوش هو أغلى حاجة في الفريم: بنشغّله على إطار أصغر
+        // وبمعدل أبطأ لما مفيش قناع محتاج يتبع الوش.
+        const every = S.masks.length ? 140 : (S.faceEvery || 320);
+        if (F.ready && t - F.last >= every) {
+          const side = S.masks.length ? 640 : 480;
+          const df = rotatedFrame(video, S.gl.rot || 0, side, 2);
+          updateFace(df, t);
+        }
         if (F.lm && S.masks.length) { placeMasks(); drawMasks(); }
       }
     }
@@ -1706,9 +1731,16 @@ window.LAMHA_CONFIG = {
     S.thumbs = new window.Lamha.Thumbs(84);
     S.thumbTargets = $$('.fitem').map((el, i) => ({ mode: FILTERS[i].id, canvas: el.querySelector('canvas') }));
   }
+  let thumbCursor = 0;
   function paintThumbs(src, t) {
     if (!S.thumbs || !S.thumbTargets) return;
-    try { S.thumbs.paint(src, S.thumbTargets, Math.max(0.6, S.amt), t); } catch (e) {}
+    // ٥ فلاتر في المرة بدل الـ١٩ كلهم — الصف بيلف ويفضل محدّث
+    const all = S.thumbTargets;
+    const n = Math.min(5, all.length);
+    const slice = [];
+    for (let i = 0; i < n; i++) slice.push(all[(thumbCursor + i) % all.length]);
+    thumbCursor = (thumbCursor + n) % all.length;
+    try { S.thumbs.paint(src, slice, Math.max(0.6, S.amt), t); } catch (e) {}
   }
   function applyFilter(i, quiet) {
     S.filter = i;
@@ -1805,13 +1837,14 @@ window.LAMHA_CONFIG = {
 
   // بنلفّ الصورة بنفسنا قبل الكشف، عشان نقدر نجرّب الأربع اتجاهات
   // ونعرف الصح من الوش نفسه بدل ما نخمّن من مقاس الصورة.
-  function rotatedFrame(video, rot, maxSide) {
+  function rotatedFrame(video, rot, maxSide, slot) {
     const vw = video.videoWidth, vh = video.videoHeight;
     if (!vw || !vh) return null;
     const swap = rot === 90 || rot === 270;
     const W = swap ? vh : vw, H = swap ? vw : vh;
     const k = Math.min(1, (maxSide || 480) / Math.max(W, H));
-    const c = F.canvas || (F.canvas = document.createElement('canvas'));
+    const ck = slot === 2 ? 'canvas2' : 'canvas';
+    const c = F[ck] || (F[ck] = document.createElement('canvas'));
     c.width = Math.max(2, Math.round(W * k));
     c.height = Math.max(2, Math.round(H * k));
     const ctx = c.getContext('2d');
@@ -1982,6 +2015,10 @@ window.LAMHA_CONFIG = {
   function addMask(id) {
     const def = MDEF.defs[id];
     if (!def) return;
+    if (!F.ready && !F.tries) {
+      toast('بحمّل تتبّع الوش…');
+      initFace().then(() => { if (F.ready) { fit(); toast('جاهز — حرّك القناع على وشك'); } });
+    }
     S.masks.push({ id: id, x: 0.5, y: def.anchor === 'nose' ? 0.50 : 0.42, size: 0.34 });
     S.selMask = S.masks.length - 1;
     drawMasks();
