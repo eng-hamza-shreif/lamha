@@ -43,6 +43,10 @@ small{display:block;font-size:10px;opacity:.85;margin-top:2px}
   display:flex;align-items:center;justify-content:center;font-size:18px;backdrop-filter:blur(8px)}
 .round.small{width:34px;height:34px;font-size:15px}
 .chip{background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.14);padding:6px 14px;border-radius:999px;font-size:13px;backdrop-filter:blur(8px)}
+.chip-wrap{display:flex;flex-direction:column;align-items:center;gap:6px}
+.chip-hint{font-size:11.5px;color:rgba(255,255,255,.75);background:rgba(0,0,0,.42);padding:3px 10px;border-radius:999px;
+  opacity:0;transform:translateY(-4px);transition:.25s}
+.chip-hint.on{opacity:1;transform:none}
 .btn{border-radius:14px;padding:14px 18px;font-weight:700;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .btn.primary{background:var(--gold);color:#141414}
 .btn.dark{background:#26262e;color:#fff}
@@ -175,6 +179,16 @@ small{display:block;font-size:10px;opacity:.85;margin-top:2px}
 .story-chip small{margin-top:6px;font-size:11px}
 .filter-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 .search{width:100%;background:#17171d;border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-size:14px;outline:none;margin:4px 0 12px}
+.chan-row{display:flex;align-items:flex-start;gap:10px;overflow-x:auto;margin:0 -14px;padding:2px 14px 12px;scrollbar-width:none}
+.chan-row::-webkit-scrollbar{display:none}
+.chan-card{display:block;flex:0 0 auto;width:214px;height:178px;background:#17171d;border:1px solid var(--line);border-radius:18px;overflow:hidden;text-align:right;padding:0;line-height:1.35}
+.chan-card canvas{width:100%;height:92px;display:block}
+.chan-card .ct{padding:10px 11px 14px}
+.chan-card b{display:block;font-size:13.5px;margin-bottom:3px}
+.chan-card small{font-size:11px;color:var(--dim);line-height:1.7}
+.chan-body{padding:2px 4px 6px;max-height:46vh;overflow-y:auto}
+.chan-body p{display:flex;gap:8px;font-size:13px;line-height:1.8;color:#dcdce4;margin:0 0 10px}
+.chan-body p i{color:var(--gold);font-style:normal;flex:0 0 auto}
 .lens-row{display:flex;gap:10px;overflow-x:auto;margin:0 -14px;padding:2px 14px 10px;scrollbar-width:none}
 .lens-row::-webkit-scrollbar{display:none}
 .lens-card{flex:0 0 auto;width:96px;background:#17171d;border:1px solid var(--line);border-radius:16px;padding:8px 6px;text-align:center}
@@ -314,7 +328,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     </div>
 
     <div class="cam-mid">
-      <div id="filterChip" class="chip">أصلي</div>
+      <div class="chip-wrap"><div id="filterChip" class="chip">أصلي</div><div id="filterHint" class="chip-hint"></div></div>
       <div id="recBar" class="recbar"><i></i></div>
     </div>
 
@@ -426,6 +440,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
     <header class="page-head"><button class="round back"><svg class="i"><use href="#ic-back"/></svg></button><h2>اكتشف</h2><span style="width:42px"></span></header>
     <div class="page-body">
       <input id="discSearch" class="search" placeholder="دوّر على فلتر أو عدسة…">
+      <h3 class="sec">قنوات</h3>
+      <div id="chanRow" class="chan-row"></div>
       <h3 class="sec">عدسات</h3>
       <div id="lensRow" class="lens-row"></div>
       <h3 class="sec">كل الفلاتر — مفتوحة للكل، مفيش اشتراك</h3>
@@ -470,6 +486,14 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
       <div id="sheetFriends" class="list"></div>
       <button id="sheetSend" class="btn primary wide">ابعت لمحة</button>
       <p class="tiny">اللمحة بتتفتح مرة واحدة وبعدها تتمسح من السيرفر.</p>
+    </div>
+  </div>
+
+  <div id="chanSheet" class="sheet">
+    <div class="sheet-in">
+      <div class="sheet-head"><b id="chanTitle">قناة</b><button id="chanClose" class="x"><svg class="i"><use href="#ic-close"/></svg></button></div>
+      <div id="chanBody" class="chan-body"></div>
+      <button id="chanGo" class="btn primary wide">جرّبها على الكاميرا</button>
     </div>
   </div>
 
@@ -1503,7 +1527,13 @@ window.LAMHA_CONFIG = {
     if (id === '#s-cam') {
       S.running = true; requestAnimationFrame(loop);
       const calib = $('#calib');
-      if (calib) calib.classList.toggle('on', !LS.get('calib', false));
+      if (calib) {
+        const show = !LS.get('calib', false);
+        calib.classList.toggle('on', show);
+        // الشريط بيقعد شوية وبعدين يختفي — زر اللف في الشريط العلوي بيفضل موجود
+        clearTimeout(S.calibTimer);
+        if (show) S.calibTimer = setTimeout(() => calib.classList.remove('on'), 9000);
+      }
     }
     else { S.running = false; }
     if (id === '#s-chat') renderChats();
@@ -1684,6 +1714,13 @@ window.LAMHA_CONFIG = {
     S.filter = i;
     $$('.fitem').forEach((el) => el.classList.toggle('on', +el.dataset.i === i));
     $('#filterChip').textContent = FILTERS[i].name;
+    const hint = $('#filterHint');
+    if (hint && FILTERS[i].hint) {
+      hint.textContent = FILTERS[i].hint;
+      hint.classList.add('on');
+      clearTimeout(S.hintTimer);
+      S.hintTimer = setTimeout(() => hint.classList.remove('on'), 1900);
+    }
     const act = $('.fitem.on');
     if (act && !quiet) act.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
   }
@@ -2071,6 +2108,7 @@ window.LAMHA_CONFIG = {
       $('#shutter').classList.remove('rec');
       $('#recBar').classList.remove('on');
       $('#shutter').style.setProperty('--p', '0%');
+      $('#filterChip').textContent = FILTERS[S.filter].name;
       if (dur > 0.6 && blob.size > 2000) openReview({ blob: blob, mime: type, kind: 'video', dur: dur, poster: poster });
       else {
         // فشل حقيقي: بنقول بصراحة بدل ما ناخد صورة من غير ما يعرف
@@ -2100,11 +2138,13 @@ window.LAMHA_CONFIG = {
     bar.style.width = '0%';
     clearInterval(S.recTimer);
     S.recTimer = setInterval(() => {
-      const p = Math.min(1, (Date.now() - S.recStart) / 15000);
+      const el = (Date.now() - S.recStart) / 1000;
+      const p = Math.min(1, el / 15000);
       bar.style.width = (p * 100) + '%';
       $('#shutter').style.setProperty('--p', (p * 100) + '%');
+      $('#filterChip').textContent = '● ' + (15 - Math.floor(el)) + 'ث';
       if (p >= 1) stopRec();
-    }, 80);
+    }, 100);
   }
   function stopRec() {
     clearInterval(S.recTimer);
@@ -2933,6 +2973,7 @@ window.LAMHA_CONFIG = {
 
   // ---------------------------------------------------------------- discover
   function renderDiscover() {
+    renderChannels();
     renderLenses();
     const g = $('#filterGrid');
     if (g.dataset.built) return;
@@ -2960,6 +3001,116 @@ window.LAMHA_CONFIG = {
       try { t.paint(img, S.discoverCards, 0.9, 1.0); } catch (e) {}
     };
   }
+
+  // قنوات اكتشف — محتوى قصير مفيد جوه التطبيق نفسه
+  const CHANNELS = [
+    { id: 'pro', title: 'لمحة تبان احترافية', sub: '٥ حاجات بسيطة', motif: 'spark', c1: '#3b1d6e', c2: '#ff7a3d',
+      items: [
+        'ابدأ من غير فلتر، وبعدين جرّب فلتر واحد بس — الفلتر الزيادة بيلخبط الصورة.',
+        'دوس مطوّل على الزرار وسجّل ٧ ثواني بدل صورة ساكنة.',
+        'لو الإضاءة واطية، ثبّت الموبايل على حاجة (حيطة أو كوباية) بدل ما تمسكه بإيدك.',
+        'القناع في نص الوش أوضح بكتير من قناع على الجنب.',
+        'تعليق قصير، سطر واحد، أحسن من كلام كتير.'
+      ] },
+    { id: 'light', title: 'أحسن فلتر لكل وقت', sub: 'صباح • ضهر • ليل', motif: 'sun', c1: '#0b3d5c', c2: '#ffd84d',
+      items: [
+        'الصبح: «دافئ» أو «حرير».',
+        'الضهر في الشمس: «سينما» أو «تسعينات».',
+        'الليل: «نيون» أو «قمر».',
+        'قبل النوم في نور اللمبة: «حلم» أو «سيلفي».',
+        'صورة جوة البيت في نور أصفر: «صحرا» بيرجّع الألوان.'
+      ] },
+    { id: 'lens', title: 'الأقنعة: ٣ حركات', sub: 'اسحب • لفّ • دوس مرتين', motif: 'lens', c1: '#1a1140', c2: '#a78bfa',
+      items: [
+        'من «أقنعة» دوس على أي قناع يتحط في نص الشاشة.',
+        'اسحبه بإيدك على وشك — بيلف مع راسك لوحده.',
+        'دوس مرتين على القناع يشيله.',
+        '«ودان كلب» و«عيون قلوب» بيتبعوا الوش، و«إكليل ورد» بيمشي مع ميل الراس.'
+      ] },
+    { id: 'privacy', title: 'لمحتك بتوصل إزاي', sub: 'مرة واحدة وبس', motif: 'lock', c1: '#08312b', c2: '#34d399',
+      items: [
+        'اللمحة بتتشفر على جهازك قبل ما تطلع منه.',
+        'بتتفتح مرة واحدة، وبعدها تتمسح من الجهاز ومن السيرفر.',
+        'الستوري بيفضل ٢٤ ساعة وبعدها بيتمسح لوحده.',
+        'مفيش إعلانات ومفيش تتبّع، ومفيش اشتراك.'
+      ] }
+  ];
+
+  function chanCover(cv, ch) {
+    const w = cv.width, h = cv.height;
+    const x = cv.getContext('2d');
+    const g = x.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, ch.c1); g.addColorStop(1, ch.c2);
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    x.globalAlpha = 0.16; x.fillStyle = '#fff';
+    for (let i = 0; i < 5; i++) { x.beginPath(); x.arc(w * (0.12 + i * 0.19), h * 0.22, 26, 0, Math.PI * 2); x.fill(); }
+    x.globalAlpha = 1;
+    if (ch.motif === 'lens') {
+      x.save(); x.translate(w * 0.5, h * 0.52);
+      try { window.Lamha.MASKS.draw(x, 'hearts', 74); } catch (e) {}
+      x.restore();
+    } else if (ch.motif === 'sun') {
+      x.fillStyle = 'rgba(255,255,255,.92)';
+      x.beginPath(); x.arc(w * 0.5, h * 0.52, 20, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 3;
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI / 4) * i;
+        x.beginPath();
+        x.moveTo(w * 0.5 + Math.cos(a) * 27, h * 0.52 + Math.sin(a) * 27);
+        x.lineTo(w * 0.5 + Math.cos(a) * 36, h * 0.52 + Math.sin(a) * 36);
+        x.stroke();
+      }
+    } else if (ch.motif === 'lock') {
+      x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 4;
+      x.beginPath(); x.arc(w * 0.5, h * 0.44, 13, Math.PI, 0); x.stroke();
+      x.fillStyle = 'rgba(255,255,255,.9)';
+      x.fillRect(w * 0.5 - 20, h * 0.44, 40, 28);
+    } else {
+      [[0.42, 0.5, 20], [0.55, 0.36, 11], [0.62, 0.6, 7]].forEach(([px, py, r]) => {
+        x.fillStyle = 'rgba(255,255,255,.92)';
+        x.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI / 4) * i, rr = i % 2 ? r * 0.34 : r;
+          x[i ? 'lineTo' : 'moveTo'](w * px + Math.cos(a) * rr, h * py + Math.sin(a) * rr);
+        }
+        x.closePath(); x.fill();
+      });
+    }
+  }
+
+  function renderChannels() {
+    const row = $('#chanRow');
+    if (!row || row.dataset.built) return;
+    row.dataset.built = '1';
+    CHANNELS.forEach((ch) => {
+      const b = document.createElement('button');
+      b.className = 'chan-card';
+      b.dataset.name = ch.title;
+      const cv = document.createElement('canvas');
+      cv.width = 428; cv.height = 192;
+      chanCover(cv, ch);
+      const d = document.createElement('div');
+      d.className = 'ct';
+      d.innerHTML = '<b>' + ch.title + '</b><small>' + ch.sub + '</small>';
+      b.appendChild(cv); b.appendChild(d);
+      b.onclick = () => openChan(ch);
+      row.appendChild(b);
+    });
+  }
+
+  let chanCurrent = null;
+  function openChan(ch) {
+    chanCurrent = ch;
+    $('#chanTitle').textContent = ch.title;
+    $('#chanBody').innerHTML = ch.items.map((t) => '<p><i>•</i><span>' + t + '</span></p>').join('');
+    $('#chanSheet').classList.add('show');
+  }
+  $('#chanClose').addEventListener('click', () => $('#chanSheet').classList.remove('show'));
+  $('#chanGo').addEventListener('click', () => {
+    $('#chanSheet').classList.remove('show');
+    if (chanCurrent && chanCurrent.id === 'lens') { addMask('hearts'); toast('القناع اتحط — اسحبه على وشك'); }
+    go('#s-cam');
+  });
 
   // كل العدسات في صف واحد، ودوسة واحدة تحطها على الكاميرا
   function renderLenses() {
@@ -3001,6 +3152,10 @@ window.LAMHA_CONFIG = {
       });
       $$('#lensRow .lens-card').forEach((c) => {
         const t = c.dataset.name || '';
+        c.style.display = (!q || t.indexOf(q) >= 0) ? '' : 'none';
+      });
+      $$('#chanRow .chan-card').forEach((c) => {
+        const t = (c.dataset.name || '') + ' ' + (c.textContent || '');
         c.style.display = (!q || t.indexOf(q) >= 0) ? '' : 'none';
       });
     };
