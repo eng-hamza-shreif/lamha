@@ -198,6 +198,14 @@ small{display:block;font-size:10px;opacity:.85;margin-top:2px}
 .tip{background:#17171d;border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;gap:10px;align-items:baseline}
 .tip b{color:var(--gold);font-size:13px;white-space:nowrap}
 .tip span{font-size:12.5px;color:var(--dim);line-height:1.6}
+.arch-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:2px 0 14px}
+.arch-tile{position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:#17171d;border:1px solid var(--line);padding:0}
+.arch-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.arch-tile .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:20px;color:#fff;
+  text-shadow:0 2px 8px rgba(0,0,0,.8);pointer-events:none}
+.arch-tile .del{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);
+  color:#fff;font-size:11px;line-height:22px;text-align:center}
+.arch-empty{grid-column:1/-1;font-size:12px;color:var(--dim);line-height:1.7;margin:2px 0 6px}
 .statrow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
 .stat{background:#17171d;border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
 .stat b{display:block;font-size:19px;color:var(--gold)}
@@ -469,6 +477,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
       </div>
       <div class="statrow" id="profStatRow"></div>
       <button id="btnInstall" class="btn ghost">ثبّت التطبيق على الشاشة</button>
+      <h3 class="sec">أرشيفي</h3>
+      <div id="profArchive" class="arch-grid"></div>
       <h3 class="sec">أصحابي</h3>
       <div id="profFriends" class="list"></div>
       <h3 class="sec">الإعدادات</h3>
@@ -2398,6 +2408,7 @@ window.LAMHA_CONFIG = {
     if (!S.capture) return;
     const blob = await composeBlob();
     const caption = $('#caption').value.trim();
+    archiveAdd({ kind: S.capture.kind, caption: caption, poster: S.capture.poster || '' }, blob).catch(() => {});
     await addItem({
       kind: 'story',
       mime: blob.type,
@@ -2452,6 +2463,8 @@ window.LAMHA_CONFIG = {
       const blob = await composeBlob();
       const caption = $('#caption').value.trim();
       const small = await shrink(blob);
+      // نسخة على الجهاز تفضل في الأرشيف
+      archiveAdd({ kind: S.capture.kind, caption: caption, poster: S.capture.poster || '', to: (S.pick.size + '') }, small).catch(() => {});
 
       // اللمحة جوه التطبيق: بتروح على نفس خيط الشات المشفّر
       let inApp = 0;
@@ -3199,6 +3212,92 @@ window.LAMHA_CONFIG = {
     inp.addEventListener('input', apply);
   })();
 
+  // ---------------------------------------------------------------- أرشيف
+  // بنحفظ نسخة على الجهاز من كل حاجة بعتها أو نزّلتها قصتك، عشان تقدر ترجع لها.
+  const ARCH_MAX = 40;
+
+  async function thumbOf(blob, max) {
+    try {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      await new Promise((r) => { img.onload = r; img.onerror = r; img.src = url; });
+      const w = img.naturalWidth || 1, h = img.naturalHeight || 1;
+      const k = Math.min(1, (max || 300) / Math.max(w, h));
+      const c = document.createElement('canvas');
+      c.width = Math.max(2, Math.round(w * k));
+      c.height = Math.max(2, Math.round(h * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      return c.toDataURL('image/jpeg', 0.45);
+    } catch (e) { return ''; }
+  }
+
+  async function archiveAdd(it, blob) {
+    if (!blob) return null;
+    const id = uid(8);
+    try { await mediaPut('arch-' + id, blob); } catch (e) { return null; }
+    const poster = it.poster || (it.kind === 'video' ? '' : await thumbOf(blob, 300));
+    S.archive = S.archive || LS.get('archive', []);
+    S.archive.unshift({ id: id, kind: it.kind || 'photo', mime: blob.type, caption: it.caption || '', to: it.to || '', poster: poster, ts: Date.now() });
+    while (S.archive.length > ARCH_MAX) {
+      const drop = S.archive.pop();
+      if (drop) mediaDel('arch-' + drop.id).catch(() => {});
+    }
+    LS.set('archive', S.archive);
+    return id;
+  }
+
+  async function openArchive(it) {
+    const blob = await mediaGet('arch-' + it.id);
+    if (!blob) { toast('الملف مش موجود'); return; }
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    const obj = { kind: it.kind, mime: blob.type || it.mime, caption: it.caption, poster: it.poster, from: 'أرشيفي', data: b64.enc(buf) };
+    showReceived(obj, false);
+  }
+
+  function renderArchive() {
+    const box = $('#profArchive');
+    if (!box) return;
+    // المصدر هو التخزين المحلي، عشان أي حاجة اتضافت من مكان تاني تبان فورًا
+    S.archive = LS.get('archive', []) || [];
+    box.innerHTML = '';
+    if (!S.archive.length) {
+      box.innerHTML = '<p class="arch-empty">لسه فاضي. كل لمحة أو ستوري بتعمله بيتحفظ هنا، وتقدر ترجع له في أي وقت.</p>';
+      return;
+    }
+    S.archive.forEach((it) => {
+      const t = document.createElement('button');
+      t.className = 'arch-tile';
+      if (it.poster) {
+        const im = document.createElement('img');
+        im.src = it.poster;
+        im.alt = '';
+        t.appendChild(im);
+      }
+      if (it.kind === 'video') {
+        const p = document.createElement('span');
+        p.className = 'play';
+        p.textContent = '▶';
+        t.appendChild(p);
+      }
+      const del = document.createElement('span');
+      del.className = 'del';
+      del.textContent = '✕';
+      del.onclick = (e) => {
+        e.stopPropagation();
+        if (!confirm('تشيل الحاجة دي من الأرشيف؟')) return;
+        S.archive = S.archive.filter((x) => x.id !== it.id);
+        LS.set('archive', S.archive);
+        mediaDel('arch-' + it.id).catch(() => {});
+        renderArchive();
+        toast('اتشالت من الأرشيف');
+      };
+      t.appendChild(del);
+      t.onclick = () => openArchive(it);
+      box.appendChild(t);
+    });
+  }
+
   // ---------------------------------------------------------------- profile
   function renderProfile() {
     const name = LS.get('name', 'لمحة');
@@ -3218,6 +3317,7 @@ window.LAMHA_CONFIG = {
         '<div class="stat"><b>' + (S.friends.length ? Math.max.apply(null, S.friends.map((f) => f.streak || 0)) : 0) + '</b><small>أطول سلسلة</small></div>' +
         '<div class="stat"><b>' + stories + '</b><small>في قصتك</small></div>';
     }
+    renderArchive();
     const fl = $('#profFriends');
     if (fl) {
       fl.innerHTML = '';
@@ -3261,6 +3361,8 @@ window.LAMHA_CONFIG = {
   $('#btnReset').addEventListener('click', async () => {
     if (!confirm('هتمسح كل اللمحات والقصص والأصدقاء من الجهاز. متأكد؟')) return;
     for (const it of S.items) await mediaDel(it.id);
+    for (const a of (S.archive || LS.get('archive', []))) await mediaDel('arch-' + a.id);
+    S.archive = []; LS.set('archive', []);
     S.items = []; S.friends = []; S.msgs = {};
     saveItems(); saveFriends(); LS.set('msgs', {});
     renderProfile(); toast('اتمسح كله');
