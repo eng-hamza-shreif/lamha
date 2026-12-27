@@ -206,6 +206,8 @@ small{display:block;font-size:10px;opacity:.85;margin-top:2px}
 .arch-tile .del{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);
   color:#fff;font-size:11px;line-height:22px;text-align:center}
 .arch-empty{grid-column:1/-1;font-size:12px;color:var(--dim);line-height:1.7;margin:2px 0 6px}
+.fs-sep{display:flex;align-items:center;gap:10px;margin:16px 0 10px;color:var(--dim);font-size:12px}
+.fs-sep:before,.fs-sep:after{content:'';flex:1;height:1px;background:var(--line)}
 .statrow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
 .stat{background:#17171d;border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
 .stat b{display:block;font-size:19px;color:var(--gold)}
@@ -496,6 +498,19 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
       <div id="sheetFriends" class="list"></div>
       <button id="sheetSend" class="btn primary wide">ابعت لمحة</button>
       <p class="tiny">اللمحة بتتفتح مرة واحدة وبعدها تتمسح من السيرفر.</p>
+    </div>
+  </div>
+
+  <div id="friendSheet" class="sheet">
+    <div class="sheet-in">
+      <div class="sheet-head"><b>أضف صاحب</b><button id="fsClose" class="x"><svg class="i"><use href="#ic-close"/></svg></button></div>
+      <p class="hint">دعوتك جاهزة. ابعتها لصاحبك، وأول ما يفتحها يبقى متوصل معاك وتقدروا تتبادلوا لمحات وقصص.</p>
+      <button id="fsShare" class="btn primary wide">شارك دعوتك</button>
+      <button id="fsCopy" class="btn ghost wide">انسخ لينك الدعوة</button>
+      <button id="fsContacts" class="btn ghost wide">من جهات الاتصال (رسالة SMS)</button>
+      <div class="fs-sep"><span>أو</span></div>
+      <input id="fsInput" class="search" placeholder="الصق دعوة صاحبك هنا">
+      <button id="fsAdd" class="btn dark wide">ضيف الدعوة</button>
     </div>
   </div>
 
@@ -2746,7 +2761,7 @@ window.LAMHA_CONFIG = {
   function myName() { return LS.get('name', 'لمحة'); }
   function myUid() { return LS.get('uid', 'LH-0000'); }
 
-  async function makeInvite() {
+  async function makeInviteQuiet() {
     const threadId = uid(8);
     const k = await newKey();
     const keyRaw = b64.url(k.raw);
@@ -2759,8 +2774,13 @@ window.LAMHA_CONFIG = {
       syncMembers(nf).catch(() => {});
       startPolling();
     }
+    return link;
+  }
+  // نفس الحاجة بس بتنسخ اللينك — من غير أي prompt يقف قدام المستخدم
+  async function makeInvite() {
+    const link = await makeInviteQuiet();
     try { await navigator.clipboard.writeText(link); toast('لينك الدعوة اتنسخ — ابعته لصاحبك'); }
-    catch (e) { prompt('لينك الدعوة:', link); }
+    catch (e) { toast('الدعوة جاهزة — استخدم «انسخ لينك الدعوة»'); }
     return link;
   }
 
@@ -2890,11 +2910,62 @@ window.LAMHA_CONFIG = {
     pollTimer = setInterval(() => { if (Cloud.on()) pollRelay().catch(() => {}); }, 5000);
   }
 
-  function addFriendDialog() {
-    const link = prompt('الصق لينك دعوة صاحبك (أو سيبها فاضية عشان تاخد دعوتك انت):');
-    if (link && link.trim()) { addFriendFromLink(link.trim()); return; }
-    makeInvite();
+  // ---------------- إضافة صاحب: مشاركة، نسخ، جهات الاتصال، أو لصق دعوة
+  function myInviteLink() {
+    return LS.get('invite', '');
   }
+  async function ensureInvite() {
+    const link = myInviteLink();
+    if (link) return link;
+    return await makeInviteQuiet();
+  }
+  async function addFriendDialog() {
+    $('#friendSheet').classList.add('show');
+    $('#fsInput').value = '';
+    try { await ensureInvite(); } catch (e) {}
+  }
+  $('#fsClose').addEventListener('click', () => $('#friendSheet').classList.remove('show'));
+
+  $('#fsShare').addEventListener('click', async () => {
+    const link = await ensureInvite();
+    const text = 'تعالى على لمحة — ' + link;
+    try {
+      if (navigator.share) { await navigator.share({ title: 'لمحة', text: 'تعالى على لمحة', url: link }); return; }
+      await navigator.clipboard.writeText(link);
+      toast('اللينك اتنسخ — ابعته لصاحبك');
+    } catch (e) {}
+  });
+
+  $('#fsCopy').addEventListener('click', async () => {
+    const link = await ensureInvite();
+    try { await navigator.clipboard.writeText(link); toast('اللينك اتنسخ'); }
+    catch (e) { $('#fsInput').value = link; $('#fsInput').select(); toast('اختار اللينك وانسخه'); }
+  });
+
+  $('#fsContacts').addEventListener('click', async () => {
+    const link = await ensureInvite();
+    const body = 'تعالى على لمحة: ' + link;
+    if (!navigator.contacts || !navigator.contacts.select) {
+      toast('المتصفح ده مش بيفتح جهات الاتصال — استخدم «شارك دعوتك»');
+      return;
+    }
+    let people = [];
+    try { people = await navigator.contacts.select(['name', 'tel'], { multiple: false }); }
+    catch (e) { toast('ماحصلتش على إذن جهات الاتصال'); return; }
+    const p = people && people[0];
+    const tel = p && p.tel && p.tel[0] ? String(p.tel[0]).replace(/[^+\d]/g, '') : '';
+    const ios = /iP(hone|ad|od)/.test(navigator.userAgent);
+    const sms = 'sms:' + tel + (ios ? '&body=' : '?body=') + encodeURIComponent(body);
+    try { location.href = sms; } catch (e) { toast('مش قادر أفتح الرسايل'); }
+    toast(tel ? 'فتحت الرسايل — ابعتها' : 'اختار رقم من جهات الاتصال');
+  });
+
+  $('#fsAdd').addEventListener('click', async () => {
+    const v = ($('#fsInput').value || '').trim();
+    if (!v) { toast('الصق الدعوة الأول'); return; }
+    await addFriendFromLink(v);
+    $('#friendSheet').classList.remove('show');
+  });
   $('#addFriend').addEventListener('click', addFriendDialog);
   $('#addFriend2').addEventListener('click', addFriendDialog);
 
